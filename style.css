@@ -155,7 +155,7 @@ details.grp .list{padding:0 18px 8px}
 
 /* ── formularios ── */
 label.f{display:block;font-size:.85rem;color:var(--muted);margin:14px 0 6px;font-weight:500}
-input[type=date],input[type=number],select,textarea{width:100%;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line);background:#fff;outline:none;transition:border-color .2s}
+input[type=date],input[type=number],input[type=email],input[type=text],select,textarea{width:100%;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line);background:#fff;outline:none;transition:border-color .2s}
 input:focus,select:focus,textarea:focus{border-color:var(--tc)}
 textarea{resize:vertical;min-height:120px;line-height:1.5}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}

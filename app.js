@@ -44,9 +44,9 @@ function load() {
   try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && o.topics) { o.settings = { ...DEF_SETTINGS, ...o.settings }; o.log ||= {}; return o; } } catch (e) {}
   return { settings: { ...DEF_SETTINGS }, topics: {}, log: {} };
 }
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const save = () => { S.updatedAt = Date.now(); localStorage.setItem(KEY, JSON.stringify(S)); Sync.schedule(); };
 const ts = id => S.topics[id];
-const mut = id => (S.topics[id] ||= { studied: false, ease: 2.5, interval: 0, reps: 0, lapses: 0, due: today(), notes: "", cards: [], checks: {}, star: false, minutes: 0 });
+const mut = id => { const s = (S.topics[id] ||= { studied: false, ease: 2.5, interval: 0, reps: 0, lapses: 0, due: today(), notes: "", cards: [], checks: {}, star: false, minutes: 0 }); s.mt = Date.now(); return s; };
 const lg = () => (S.log[today()] ||= { reviews: 0, minutes: 0, fresh: 0, ids: [] });
 const seen = t => !!ts(t.id)?.studied;
 const isDue = t => { const s = ts(t.id); return !!s && s.studied && s.due <= today(); };
@@ -82,7 +82,7 @@ function toggleSeen(id) {
   if (!s.studied) { Object.assign(s, { studied: true, interval: 1, reps: 0, due: addDays(today(), 1) }); const L = lg(); L.fresh++; (L.ids ||= []).includes(id) || L.ids.push(id); }
   else Object.assign(s, { studied: false, ease: 2.5, interval: 0, reps: 0, lapses: 0 });
   save();
-  const undo = () => { Object.assign(mut(id), prev); if (wasFresh) { const L = lg(); L.fresh = Math.max(0, L.fresh - 1); L.ids = (L.ids || []).filter(x => x !== id); } save(); refresh(); if (!$("#modal").hidden) openTopic(id, true); };
+  const undo = () => { Object.assign(mut(id), prev, { mt: Date.now() }); if (wasFresh) { const L = lg(); L.fresh = Math.max(0, L.fresh - 1); L.ids = (L.ids || []).filter(x => x !== id); } save(); refresh(); if (!$("#modal").hidden) openTopic(id, true); };
   toast(wasFresh ? "Visto. Primer repaso mañana" : "Marcado como sin ver", undo);
   return wasFresh;
 }
@@ -177,6 +177,7 @@ function rHoy() {
   ${todayList.length ? `<section class="block"><h2>Temas nuevos de hoy <small>${l.fresh} de ${S.settings.newPerDay}</small></h2><div class="list">${todayList.map(t => row(t, esc(AREA[t.area].name))).join("")}</div></section>` : ""}
   <section class="block"><h2>Tu avance por área <small>${ALL.filter(seen).length} de ${ALL.length} temas vistos</small></h2>
     <div class="areas">${AREAS.map((a, j) => { const s = areaStats(a); return `<button class="atile" data-area="${a.id}" style="--k:${a.color};--j:${j}"><b>${esc(a.name)}</b><span>${s.seen} <small>de ${s.n}</small></span><div class="bar"><i style="width:${s.seen / s.n * 100}%"></i></div></button>`; }).join("")}</div></section>
+  ${!Sync.user() ? `<section class="block tint" style="--k:var(--c-temario)"><h2>Guarda tu progreso en la nube</h2><p class="note" style="padding-bottom:0;color:var(--ink)">Inicia sesión con tu correo para no perder nada y ver tu avance en todos tus dispositivos.</p><div class="actions" style="padding:12px 0 14px;--tc:var(--c-temario)"><button class="btn soft" data-go="mas">Configurar respaldo</button></div></section>` : ""}
   ${pace ? `<section class="block tint" style="--k:var(--c-enfoque)"><h2>Ritmo${st ? ` <small>${plural(st, "día seguido", "días seguidos")}</small>` : ""}</h2><p class="note" style="color:var(--ink)">${pace}</p></section>` : ""}
   ${weak.length ? `<section class="block tint" style="--k:var(--c-repaso)"><h2>Donde más fallas</h2><div class="list">${weak.map(t => row(t, plural(ts(t.id).lapses, "fallo", "fallos"))).join("")}</div></section>` : ""}`;
 }
@@ -365,7 +366,10 @@ function beep() {
 function rMas() {
   const s = S.settings;
   hero.innerHTML = heroHtml("Ajustes", "Tu fecha, tu ritmo y tus datos.");
+  const cloudBind = () => { const f = $("#cloudForm"); if (f) f.onsubmit = e => { e.preventDefault(); Sync.sendLink($("#cEmail").value.trim()); }; const c = $("#codeForm"); if (c) c.onsubmit = e => { e.preventDefault(); Sync.verifyCode($("#cCode").value.trim()); }; };
+  setTimeout(cloudBind);
   view.innerHTML = `
+  ${cloudHtml()}
   <section class="block" style="--k:var(--c-mas);padding-bottom:6px"><h2>Plan</h2>
     <label class="f" for="sExam">Fecha del examen</label><input type="date" id="sExam" value="${esc(s.examDate)}">
     <div class="two">
@@ -382,7 +386,7 @@ function rMas() {
     </div></section>
 
   <section class="block tint" style="--k:var(--c-temario)"><h2>Tus datos</h2>
-    <p class="note" style="padding-bottom:0">Tu progreso vive solo en este navegador. Exporta una copia de vez en cuando, o para pasarlo a otro dispositivo.</p>
+    <p class="note" style="padding-bottom:0">${Sync.user() ? "Además de la nube, puedes descargar una copia en un archivo." : "Sin iniciar sesión, tu progreso vive solo en este navegador. Exporta una copia de vez en cuando."}</p>
     <div class="actions" style="padding:14px 0 14px;--tc:var(--c-temario)"><button class="btn soft" data-act="export">Exportar</button><button class="btn soft" data-act="import">Importar</button><button class="link danger" data-act="reset">Borrar todo</button></div>
     <input type="file" id="file" accept="application/json" hidden></section>
 
@@ -392,7 +396,7 @@ function rMas() {
     <dt>Intercalado</dt><dd>Mezclar áreas cuesta más, pero ayuda a distinguir cuadros parecidos.</dd>
     <dt>Fase final</dt><dd>Los últimos ${s.bufferDays} días no hay temas nuevos: solo repaso y lo que más fallas.</dd>
   </dl></section>`;
-  const bind = (id, f) => { const el = $("#" + id); el.onchange = () => { f(el); save(); refresh(); }; };
+  const bind = (id, f) => { const el = $("#" + id); el.onchange = () => { f(el); S.settingsMt = Date.now(); save(); refresh(); }; };
   bind("sExam", e => S.settings.examDate = e.value);
   bind("sNew", e => S.settings.newPerDay = Math.max(0, +e.value || 0));
   bind("sBuf", e => S.settings.bufferDays = Math.max(0, +e.value || 0));
@@ -436,20 +440,150 @@ document.addEventListener("click", e => {
       return render(false);
     case "pReset": clearInterval(P.h); P.running = false; P.left = pTotal(); document.title = "Postgrado UCV · Estudio"; return render(false);
     case "pSkip": clearInterval(P.h); P.running = false; P.mode = P.mode === "work" ? "rest" : "work"; P.left = pTotal(); document.title = "Postgrado UCV · Estudio"; return render(false);
+    case "syncNow": return Sync.now(true);
+    case "logout": if (confirm("¿Cerrar sesión? Tu progreso se queda en este dispositivo y en la nube.")) Sync.logout(); return;
     case "export": { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })); a.download = `estudios-postgrado-${today()}.json`; a.click(); return toast("Copia exportada"); }
     case "import": return $("#file").click();
-    case "reset": if (confirm("Esto borra todo tu progreso en este navegador. ¿Continuar?") && confirm("Última confirmación: ¿borrar todo?")) { localStorage.removeItem(KEY); S = load(); render(true); toast("Progreso borrado"); } return;
+    case "reset": if (confirm("Esto borra todo tu progreso en este navegador. ¿Continuar?") && confirm("Última confirmación: ¿borrar todo?")) { localStorage.removeItem(KEY); S = load(); S.settingsMt = Date.now(); save(); Sync.overwrite(); render(true); toast("Progreso borrado"); } return;
   }
 });
 document.addEventListener("change", e => {
   if (e.target.id !== "file") return;
   const f = e.target.files[0]; if (!f) return;
-  f.text().then(t => { try { const o = JSON.parse(t); if (!o.topics) throw 0; if (!confirm("Esto reemplaza tu progreso actual. ¿Continuar?")) return; S = { ...o, settings: { ...DEF_SETTINGS, ...o.settings }, log: o.log || {} }; save(); render(true); toast("Copia importada"); } catch (_) { toast("Ese archivo no es una copia válida de la app"); } });
+  f.text().then(t => { try { const o = JSON.parse(t); if (!o.topics) throw 0; if (!confirm("Esto reemplaza tu progreso actual. ¿Continuar?")) return; S = { ...o, settings: { ...DEF_SETTINGS, ...o.settings }, log: o.log || {}, settingsMt: Date.now() }; save(); Sync.overwrite(); render(true); toast("Copia importada"); } catch (_) { toast("Ese archivo no es una copia válida de la app"); } });
 });
 document.addEventListener("input", e => { if (e.target.id === "notes") { mut($("#modal").dataset.id).notes = e.target.value; save(); } });
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#modal").hidden) closeModal(); });
 
+
+/* ───────────── NUBE (Supabase) ─────────────
+   Guarda primero en el teléfono y sincroniza una copia por usuario en la tabla
+   public.progress. Al combinar dispositivos gana, tema por tema, el cambio más reciente. */
+const SB_URL = "https://npyjtsftoxtjuathasvk.supabase.co";
+const SB_KEY = "sb_publishable_xm1dPHVZGTNQYl89r7vIGQ_uEp-JeNW";
+const AUTH_KEY = "postgrado-auth", LAST_KEY = "postgrado-last-sync";
+const Sync = (() => {
+  let auth = null; try { auth = JSON.parse(localStorage.getItem(AUTH_KEY)); } catch (e) {}
+  let timer = null, busy = false, again = false, status = "", sentTo = "";
+  const persist = () => auth ? localStorage.setItem(AUTH_KEY, JSON.stringify(auth)) : localStorage.removeItem(AUTH_KEY);
+  const setAuth = r => { auth = { access_token: r.access_token, refresh_token: r.refresh_token, expires_at: r.expires_at || Math.floor(Date.now() / 1000) + (+r.expires_in || 3600), user: r.user ? { id: r.user.id, email: r.user.email } : auth?.user }; persist(); };
+  const authFetch = (path, body) => fetch(SB_URL + path, { method: "POST", headers: { apikey: SB_KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+  async function refresh() {
+    const r = await authFetch("/auth/v1/token?grant_type=refresh_token", { refresh_token: auth.refresh_token });
+    if (r.ok) { setAuth(await r.json()); return true; }
+    if (r.status >= 400 && r.status < 500) { auth = null; persist(); status = "Tu sesión expiró. Vuelve a iniciar sesión."; rerenderMas(); }
+    return false;
+  }
+  async function api(path, opts = {}) {
+    if (!auth) throw new Error("sin sesión");
+    if (Date.now() / 1000 > auth.expires_at - 60 && !(await refresh())) throw new Error("sin sesión");
+    const go = () => fetch(SB_URL + path, { ...opts, headers: { apikey: SB_KEY, Authorization: `Bearer ${auth.access_token}`, "Content-Type": "application/json", ...(opts.headers || {}) } });
+    let r = await go();
+    if (r.status === 401 && (await refresh())) r = await go();
+    return r;
+  }
+
+  function merge(a, b) {
+    if (!b || !b.topics) return a;
+    const out = { ...a, topics: {}, log: {} };
+    if ((b.settingsMt || 0) > (a.settingsMt || 0)) { out.settings = { ...DEF_SETTINGS, ...b.settings }; out.settingsMt = b.settingsMt; }
+    for (const id of new Set([...Object.keys(a.topics), ...Object.keys(b.topics)])) {
+      const x = a.topics[id], y = b.topics[id];
+      out.topics[id] = !x ? y : !y ? x : ((y.mt || 0) > (x.mt || 0) ? y : x);
+    }
+    for (const d of new Set([...Object.keys(a.log || {}), ...Object.keys(b.log || {})])) {
+      const x = a.log?.[d] || {}, y = b.log?.[d] || {};
+      out.log[d] = { reviews: Math.max(x.reviews || 0, y.reviews || 0), minutes: Math.max(x.minutes || 0, y.minutes || 0), fresh: Math.max(x.fresh || 0, y.fresh || 0), ids: [...new Set([...(x.ids || []), ...(y.ids || [])])] };
+    }
+    return out;
+  }
+  const busyUi = () => !$("#modal").hidden || tab === "repaso" || document.activeElement?.matches?.("textarea,input");
+
+  async function now(manual) {
+    if (!auth) return;
+    if (busy) { again = true; return; }
+    busy = true; status = "Sincronizando…"; if (manual) rerenderMas();
+    try {
+      const r = await api(`/rest/v1/progress?select=data&user_id=eq.${auth.user.id}`);
+      if (!r.ok) throw new Error("pull " + r.status);
+      const rows = await r.json(), before = JSON.stringify(S.topics) + JSON.stringify(S.settings);
+      const merged = merge(S, rows[0]?.data);
+      const changed = JSON.stringify(merged.topics) + JSON.stringify(merged.settings) !== before;
+      S = merged; localStorage.setItem(KEY, JSON.stringify(S));
+      await upload();
+      if (changed && !busyUi()) refresh_();
+      if (changed && manual) toast("Progreso actualizado desde la nube");
+    } catch (e) { status = navigator.onLine ? "No se pudo sincronizar. Lo intento de nuevo más tarde." : "Sin conexión. Sincronizo cuando vuelva internet."; }
+    busy = false; rerenderMas();
+    if (again) { again = false; schedule(500); }
+  }
+  async function upload() {
+    const r = await api("/rest/v1/progress?on_conflict=user_id", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: auth.user.id, data: S, updated_at: new Date().toISOString() }) });
+    if (!r.ok) throw new Error("push " + r.status);
+    localStorage.setItem(LAST_KEY, String(Date.now())); status = "";
+  }
+  async function overwrite() { if (!auth) return; try { await upload(); } catch (e) { schedule(3000); } rerenderMas(); }
+  function schedule(ms = 2000) { if (!auth) return; clearTimeout(timer); timer = setTimeout(() => now(false), ms); }
+
+  async function sendLink(email) {
+    if (!/^\S+@\S+\.\S+$/.test(email)) return toast("Escribe un correo válido");
+    status = "Enviando…"; rerenderMas();
+    const redirect = location.origin + location.pathname;
+    const r = await authFetch(`/auth/v1/otp?redirect_to=${encodeURIComponent(redirect)}`, { email, create_user: true }).catch(() => null);
+    if (r?.ok) { sentTo = email; status = ""; toast("Enlace enviado. Revisa tu correo"); }
+    else status = r?.status === 429 ? "Se enviaron demasiados correos. Espera unos minutos y vuelve a intentarlo." : "No se pudo enviar el enlace. Revisa tu conexión e inténtalo de nuevo.";
+    rerenderMas();
+  }
+  async function verifyCode(code) {
+    if (!sentTo || !/^\d{6}$/.test(code)) return toast("Escribe el código de 6 dígitos");
+    const r = await authFetch("/auth/v1/verify", { type: "email", email: sentTo, token: code }).catch(() => null);
+    if (!r?.ok) { status = "El código no es válido o ya expiró. Pide otro enlace."; return rerenderMas(); }
+    setAuth(await r.json()); sentTo = ""; toast("Sesión iniciada"); now(true);
+  }
+  async function fromRedirect() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (h.get("error_description")) { status = "El enlace no es válido o ya expiró. Pide uno nuevo."; history.replaceState(null, "", location.pathname); tab = "mas"; return; }
+    if (!h.get("access_token")) return;
+    history.replaceState(null, "", location.pathname);
+    setAuth({ access_token: h.get("access_token"), refresh_token: h.get("refresh_token"), expires_at: +h.get("expires_at") || 0, expires_in: h.get("expires_in") });
+    const r = await fetch(SB_URL + "/auth/v1/user", { headers: { apikey: SB_KEY, Authorization: `Bearer ${auth.access_token}` } }).catch(() => null);
+    if (r?.ok) { const u = await r.json(); auth.user = { id: u.id, email: u.email }; persist(); toast("Sesión iniciada. Sincronizando tu progreso"); await now(true); }
+    else { auth = null; persist(); status = "No se pudo iniciar sesión. Pide un enlace nuevo."; }
+  }
+  function logout() {
+    const t = auth?.access_token; auth = null; persist(); localStorage.removeItem(LAST_KEY);
+    if (t) fetch(SB_URL + "/auth/v1/logout", { method: "POST", headers: { apikey: SB_KEY, Authorization: `Bearer ${t}` } }).catch(() => {});
+    toast("Sesión cerrada"); refresh_();
+  }
+  return { now, schedule, overwrite, sendLink, verifyCode, fromRedirect, logout, user: () => auth?.user || null, status: () => status, sentTo: () => sentTo, last: () => +localStorage.getItem(LAST_KEY) || 0 };
+})();
+const refresh_ = () => refresh();
+function rerenderMas() { if (tab === "mas") { const el = $("#cloud"); if (el) el.outerHTML = cloudHtml(); const f = $("#cloudForm"); if (f) f.onsubmit = e => { e.preventDefault(); Sync.sendLink($("#cEmail").value.trim()); }; const c = $("#codeForm"); if (c) c.onsubmit = e => { e.preventDefault(); Sync.verifyCode($("#cCode").value.trim()); }; } }
+function cloudHtml() {
+  const u = Sync.user(), st = Sync.status(), last = Sync.last();
+  const when = last ? new Date(last).toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  let body;
+  if (u) body = `<p class="note" style="padding-bottom:0;color:var(--ink)">Conectado como <b>${esc(u.email)}</b>. Tu progreso se guarda solo en la nube.</p>
+      <p class="note" style="padding:4px 0 0">${st ? esc(st) : when ? `Última sincronización: ${when}.` : "Aún no se ha sincronizado."}</p>
+      <div class="actions" style="padding:14px 0 14px"><button class="btn soft" data-act="syncNow">Sincronizar ahora</button><button class="link" data-act="logout">Cerrar sesión</button></div>`;
+  else if (Sync.sentTo()) body = `<p class="note" style="padding-bottom:0;color:var(--ink)">Te enviamos un enlace a <b>${esc(Sync.sentTo())}</b>. Ábrelo en este mismo dispositivo para entrar.</p>
+      ${st ? `<p class="note" style="padding:6px 0 0;color:var(--due)">${esc(st)}</p>` : ""}
+      <form id="codeForm" style="padding-bottom:14px"><label class="f" for="cCode">¿El correo trae un código de 6 dígitos? Escríbelo aquí</label>
+      <div class="actions"><input type="text" id="cCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="flex:1;min-width:140px"><button class="btn soft" type="submit">Entrar</button></div></form>`;
+  else body = `<p class="note" style="padding-bottom:0;color:var(--ink)">Inicia sesión con tu correo para guardar tu progreso en la nube y verlo en todos tus dispositivos.</p>
+      ${st ? `<p class="note" style="padding:6px 0 0;color:var(--due)">${esc(st)}</p>` : ""}
+      <form id="cloudForm" style="padding-bottom:14px"><label class="f" for="cEmail">Correo</label>
+      <div class="actions"><input type="email" id="cEmail" autocomplete="email" required style="flex:1;min-width:200px"><button class="btn soft" type="submit">Enviarme el enlace</button></div></form>`;
+  return `<section id="cloud" class="block tint" style="--k:var(--c-hoy);--tc:var(--c-hoy)"><h2>Respaldo en la nube</h2>${body}</section>`;
+}
+window.addEventListener("online", () => Sync.schedule(500));
+window.addEventListener("hashchange", () => { if (location.hash.includes("access_token") || location.hash.includes("error_description")) Sync.fromRedirect().finally(() => render(true)); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") Sync.schedule(300); });
+
+Sync.fromRedirect().finally(() => render(true));
 render(true);
+Sync.schedule(800);
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
