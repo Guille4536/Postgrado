@@ -32,7 +32,7 @@ const AREA = Object.fromEntries(AREAS.map(a => [a.id, a]));
 
 /* ───────────── estado ───────────── */
 const KEY = "postgrado-ucv-v1";
-const DEF_SETTINGS = { examDate: "", newPerDay: 3, interleave: true, focusArea: "", work: 25, rest: 5, bufferDays: 14 };
+const DEF_SETTINGS = { examDate: "2027-07-25", newPerDay: 3, interleave: true, focusArea: "", work: 25, rest: 5, bufferDays: 14 };
 let S = load();
 function load() {
   try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && o.topics) { o.settings = { ...DEF_SETTINGS, ...o.settings }; o.log ||= {}; return o; } } catch (e) {}
