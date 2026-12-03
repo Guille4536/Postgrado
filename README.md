@@ -1,7 +1,7 @@
 # Control de Estudios · Postgrado UCV
 
 Micro app (HTML/CSS/JS puro, sin dependencias) para preparar la prueba de conocimientos de los
-Cursos de Postgrado Clínicos de la UCV. Cubre los **273 temas** del temario oficial, organizados
+Cursos de Postgrado Clínicos de la UCV. Cubre los **274 temas** del temario oficial, organizados
 por área y sistema.
 
 ## Usar
